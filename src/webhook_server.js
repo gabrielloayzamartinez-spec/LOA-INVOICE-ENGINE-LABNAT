@@ -63,6 +63,67 @@ export function crearServidorEventos({ atender, token, rutaLinks = 'data/links.j
 
   let clienteWebCache = null;
   let clienteVtigerCache = null;
+  const recuperacionesEnVuelo = new Map();
+
+  async function recuperarEnlaceDesdeVtiger(numeroOrden) {
+    const limpio = String(numeroOrden || '').trim().toUpperCase();
+    if (!/^S-\d+$/i.test(limpio)) return null;
+
+    const cfg = configFactura();
+    if (!cfg.vtiger.url || !cfg.vtiger.username || !cfg.vtiger.accessKey || !cfg.vtiger.webUsername || !cfg.vtiger.webPassword || !cfg.ghl.apiKeyCentral || !cfg.ghl.locationIdCentral) {
+      return null;
+    }
+
+    if (recuperacionesEnVuelo.has(limpio)) return recuperacionesEnVuelo.get(limpio);
+
+    const promesa = (async () => {
+      try {
+        if (!clienteVtigerCache) clienteVtigerCache = crearClienteVtiger(cfg.vtiger);
+        if (!clienteWebCache) clienteWebCache = crearClienteSesionWeb();
+
+        const filas = await clienteVtigerCache.consultar(
+          `SELECT id, salesorder_no, subject, hdnGrandTotal, cf_882 FROM SalesOrder WHERE salesorder_no = '${limpio}' LIMIT 1`
+        );
+        if (!Array.isArray(filas) || !filas.length) return null;
+        const o = filas[0];
+        const esVenta = String(o.subject || '').trim().toUpperCase() === 'VENTA';
+        const totalOk = Number(o.hdnGrandTotal || 0) > (cfg.escaneo?.montoMinimo ?? 1);
+        const estadoOk = /VERIFICADA|ENVIADA/i.test(String(o.cf_882 || ''));
+        if (!esVenta || !totalOk || !estadoOk) return null;
+
+        const pdf = await clienteWebCache.descargarDocumentoOficial({
+          record: String(o.id),
+          modulo: 'SalesOrder',
+          templateId: cfg.pdf.templateId || '1'
+        });
+        if (!pdf.ok || !pdf.buf) return null;
+
+        const subida = await subirPdfAMediaLibrary({
+          locationId: cfg.ghl.locationIdCentral,
+          nombreArchivo: nombreArchivoFactura(limpio),
+          contenido: pdf.buf,
+          apiKey: cfg.ghl.apiKeyCentral
+        });
+        if (!subida.ok || !subida.url) return null;
+
+        guardarEnlaceFactura({ numeroOrden: limpio, urlDestino: subida.url, ruta: rutaLinks });
+        recordAuditEvent({
+          type: 'INVOICE_ENLACE_AUTORECOVERED',
+          severity: 'info',
+          vTigerId: String(o.id),
+          message: `Enlace ${limpio} recuperado automaticamente desde QuotingTool (${pdf.bytes} bytes).`
+        });
+        return subida.url;
+      } catch {
+        return null;
+      } finally {
+        recuperacionesEnVuelo.delete(limpio);
+      }
+    })();
+
+    recuperacionesEnVuelo.set(limpio, promesa);
+    return promesa;
+  }
 
   return http.createServer((req, res) => {
     const url = new URL(req.url || '/', 'http://localhost');
@@ -73,7 +134,11 @@ export function crearServidorEventos({ atender, token, rutaLinks = 'data/links.j
     };
 
     // ---------------------------------------------------------------- SALUD
-    if (req.method === 'GET' && url.pathname === '/salud') {
+    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/salud') {
+      if (req.method === 'HEAD') {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        return res.end();
+      }
       return responder(200, {
         ok: true,
         servicio: 'loa-invoice-engine',
@@ -308,14 +373,17 @@ export function crearServidorEventos({ atender, token, rutaLinks = 'data/links.j
     }
 
     // ------------------------------------ REDIRECCION DE FACTURAS (MARCA)
-    if (req.method === 'GET' && url.pathname !== '/salud') {
+    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname !== '/salud') {
       const rutaLimpia = url.pathname.replace(/^\/+/, '').replace(/^f\//i, '').trim();
       if (!rutaLimpia) {
+        if (req.method === 'HEAD') {
+          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+          return res.end();
+        }
         return responder(200, { ok: true, servicio: 'loa-invoice-engine', mensaje: 'Portal de facturacion' });
       }
 
-      const destinoUrl = resolverDestinoFactura(rutaLimpia, { rutaLinks, rutaPipeline });
-      if (destinoUrl) {
+      const redirigir = (destino) => {
         try {
           recordAuditEvent({
             type: 'INVOICE_PDF_VISUALIZADO',
@@ -325,13 +393,38 @@ export function crearServidorEventos({ atender, token, rutaLinks = 'data/links.j
         } catch {}
 
         res.writeHead(302, {
-          Location: destinoUrl,
+          Location: destino,
           'Cache-Control': 'no-cache, no-store, must-revalidate'
         });
         return res.end();
+      };
+
+      const destinoUrl = resolverDestinoFactura(rutaLimpia, { rutaLinks, rutaPipeline });
+      if (destinoUrl) return redirigir(destinoUrl);
+
+      // Auto-recuperacion ante disco efimero: si la orden existe y esta
+      // verificada en vTiger, descarga el PDF original de QuotingTool al vuelo.
+      if (req.method === 'GET' && /^S-\d+$/i.test(rutaLimpia)) {
+        recuperarEnlaceDesdeVtiger(rutaLimpia).then((recuperado) => {
+          if (recuperado) return redirigir(recuperado);
+          res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+          res.end(`
+        <!DOCTYPE html>
+        <html>
+        <head><title>Factura no encontrada</title><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+        <body style="font-family: sans-serif; text-align: center; padding: 40px; color: #333;">
+          <h2>Laboratorios Naturales</h2>
+          <p>La factura solicitada (<strong>${rutaLimpia}</strong>) no se encuentra disponible o esta siendo procesada.</p>
+          <p style="color: #888; font-size: 14px;">Si necesitas asistencia, comunicate con nuestro equipo de atencion.</p>
+        </body>
+        </html>
+      `);
+        });
+        return;
       }
 
       res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+      if (req.method === 'HEAD') return res.end();
       return res.end(`
         <!DOCTYPE html>
         <html>
