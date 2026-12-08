@@ -218,17 +218,13 @@ async function comandoTestPdf() {
   const sesion = crearClienteSesionWeb();
   const appEfectiva = app ? String(app) : cfg.pdf.app;
 
-  // Metodo principal: la URL exacta que usa la interfaz (ExportPDF + app).
-  const r = await sesion.descargarDocumentoOficial({ record, modulo: 'SalesOrder', app: appEfectiva });
-  let buffer = r.ok ? r.buf : null;
-  let origen = `ExportPDF + app=${appEfectiva}`;
+  // Metodo principal: PDFMaker (CreatePDFFromTemplate) - Invoice original.
+  const r = await sesion.descargarDocumentoOficial({ record, modulo: 'SalesOrder', language: cfg.pdf.language || 'es_es' });
+  const buffer = r.ok ? r.buf : null;
+  const origen = `PDFMaker CreatePDFFromTemplate (language=${cfg.pdf.language || 'es_es'})`;
 
-  if (!r.ok) {
-    linea(`[aviso] El PDF oficial no se obtuvo (${r.motivo}${r.detalle ? `: ${r.detalle}` : ''}).`);
-    linea('        Probando la via con folderid (plantillas del modulo)...');
-    const alt = await sesion.descargarPdfAuto({ record, modulo: 'SalesOrder' });
-    if (alt.ok) { buffer = alt.buf; origen = `ExportPDF + folderid=${alt.folderId}`; }
-    else return linea(`[BLOQUEADO] No se obtuvo el PDF (oficial: ${r.motivo}; folderid: sin resultado).`);
+  if (!r.ok || !buffer) {
+    return linea(`[BLOQUEADO] No se obtuvo el PDF original de PDFMaker (${r.motivo}${r.detalle ? `: ${r.detalle}` : ''}).`);
   }
 
   const destino = path.join('data', 'out', `OFICIAL_${String(record).replace(/[^A-Za-z0-9-]/g, '')}.pdf`);

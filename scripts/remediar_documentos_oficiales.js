@@ -49,9 +49,10 @@ const valor = (n, porDefecto) => {
 
 const APLICAR = flag('aplicar');
 const ENVIAR_SMS = flag('sms');
+const DESDE_LINKS = flag('desde-links');
 const ARCHIVO = valor('archivo', 'scratch/afectados_77.csv');
 const SOLO = valor('ordenes', '');
-const PAUSA_MS = Number(valor('pausa', '2000'));
+const PAUSA_MS = Number(valor('pausa', '600'));
 
 const PLANTILLA_CORRECCION =
   'Hola {nombreCompleto}, te compartimos nuevamente tu factura OFICIAL de Laboratorios Naturales: {urlPdf}\n' +
@@ -67,6 +68,14 @@ const headersGhl = {
 function leerOrdenes() {
   if (SOLO) return SOLO.split(',').map(s => s.trim().toUpperCase()).filter(Boolean)
     .map(orden => ({ orden, telefono: null }));
+
+  if (DESDE_LINKS) {
+    const ruta = cfg.marca.linksPath || 'data/links.json';
+    const mapa = JSON.parse(fs.readFileSync(ruta, 'utf8') || '{}');
+    return Object.keys(mapa)
+      .filter(k => /^S-\d+$/i.test(k))
+      .map(orden => ({ orden: orden.toUpperCase(), telefono: null }));
+  }
 
   if (!fs.existsSync(ARCHIVO)) {
     throw new Error(`No existe el archivo de afectados: ${ARCHIVO}`);
@@ -184,7 +193,7 @@ async function main() {
       const pdf = await clienteWeb.descargarDocumentoOficial({
         record: rec.id,
         modulo: 'SalesOrder',
-        app: cfg.pdf.app || 'MARKETING'
+        language: cfg.pdf.language || 'es_es'
       });
 
       if (!pdf.ok || !pdf.buf || !esPdf(pdf.buf) || pdf.buf.length < 1000) {

@@ -31,6 +31,9 @@ import { recordAuditEvent } from './core/audit.js';
 import { resolverDestinoFactura, guardarEnlaceFactura } from './core/short_links.js';
 import { configFactura } from './config.js';
 import { crearClienteSesionWeb, getVtigerWebConfigStatus } from './connectors/vtiger_web_session.js';
+import { crearClienteVtiger } from './connectors/vtiger_webservice.js';
+import { subirPdfAMediaLibrary } from './connectors/ghl_media.js';
+import { nombreArchivoFactura } from './core/invoice_bridge.js';
 
 const LIMITE_BYTES = 64 * 1024;
 
@@ -57,6 +60,9 @@ export function codigoHttpParaResultado(motivo = '') {
  */
 export function crearServidorEventos({ atender, token, rutaLinks = 'data/links.json', rutaPipeline = 'data/pipeline.jsonl' } = {}) {
   if (typeof atender !== 'function') throw new TypeError('crearServidorEventos requiere atender(payload).');
+
+  let clienteWebCache = null;
+  let clienteVtigerCache = null;
 
   return http.createServer((req, res) => {
     const url = new URL(req.url || '/', 'http://localhost');
@@ -209,6 +215,71 @@ export function crearServidorEventos({ atender, token, rutaLinks = 'data/links.j
       } catch (e) {
         return responder(500, { ok: false, motivo: String(e.message) });
       }
+    }
+
+    // ------------------------------------ REMEDIAR ENLACE CON PDFMAKER ORIGINAL
+    // Descarga el PDF original de PDFMaker en vTiger (solo lectura), lo sube a
+    // la Media Library de GHL y actualiza el destino en `rutaLinks`. No envia SMS.
+    if (req.method === 'POST' && url.pathname === '/enlace/remediar') {
+      const recibido = String(req.headers['x-loa-token'] || url.searchParams.get('token') || '');
+      if (!token || recibido !== token) {
+        return responder(401, { ok: false, motivo: 'NO_AUTORIZADO' });
+      }
+
+      const trozos = [];
+      req.on('data', c => trozos.push(c));
+      req.on('end', async () => {
+        try {
+          const body = JSON.parse(Buffer.concat(trozos).toString('utf8') || '{}');
+          const numeroOrden = String(body.numeroOrden || '').trim().toUpperCase().replace(/[^A-Za-z0-9\-]/g, '');
+          if (!numeroOrden) {
+            return responder(400, { ok: false, motivo: 'SIN_NUMERO_ORDEN' });
+          }
+
+          const cfg = configFactura();
+          if (!clienteVtigerCache) clienteVtigerCache = crearClienteVtiger(cfg.vtiger);
+          if (!clienteWebCache) clienteWebCache = crearClienteSesionWeb();
+
+          const filas = await clienteVtigerCache.consultar(
+            `SELECT id, salesorder_no FROM SalesOrder WHERE salesorder_no = '${numeroOrden}' LIMIT 1`
+          );
+          if (!Array.isArray(filas) || !filas.length) {
+            return responder(404, { ok: false, numeroOrden, motivo: 'ORDEN_NO_ENCONTRADA' });
+          }
+
+          const pdf = await clienteWebCache.descargarDocumentoOficial({
+            record: String(filas[0].id),
+            modulo: 'SalesOrder',
+            language: cfg.pdf.language || 'es_es'
+          });
+          if (!pdf.ok || !pdf.buf) {
+            return responder(503, { ok: false, numeroOrden, motivo: pdf.motivo || 'PDFMAKER_FALLIDO', detalle: pdf.detalle || null });
+          }
+
+          const subida = await subirPdfAMediaLibrary({
+            locationId: cfg.ghl.locationIdCentral,
+            nombreArchivo: nombreArchivoFactura(numeroOrden),
+            contenido: pdf.buf,
+            apiKey: cfg.ghl.apiKeyCentral
+          });
+          if (!subida.ok || !subida.url) {
+            return responder(503, { ok: false, numeroOrden, motivo: subida.motivo || 'SUBIDA_FALLIDA', detalle: subida.detalle || null });
+          }
+
+          guardarEnlaceFactura({ numeroOrden, urlDestino: subida.url, ruta: rutaLinks });
+          recordAuditEvent({
+            type: 'INVOICE_PDF_REMEDIADO_PDFMAKER',
+            severity: 'info',
+            vTigerId: String(filas[0].id),
+            message: `Enlace ${numeroOrden} actualizado al Invoice original de PDFMaker (${pdf.bytes} bytes).`
+          });
+
+          return responder(200, { ok: true, numeroOrden, urlDestino: subida.url, bytes: pdf.bytes, fileId: subida.fileId || null });
+        } catch (e) {
+          return responder(500, { ok: false, motivo: 'ERROR_INTERNO', detalle: e.message });
+        }
+      });
+      return;
     }
 
     // ------------------------------------ REGISTRO DE ENLACE EN VIVO (API)
