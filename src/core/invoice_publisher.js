@@ -144,17 +144,17 @@ export function crearDepsFactura({ apiKeyCentral, locationIdCentral, fetchImpl =
   const cliente = clienteSesionWeb || crearClienteSesionWeb(fetchImpl ? { fetchImpl } : {});
 
   return {
-    // ORIGEN DEL PDF: ESTRICTAMENTE EL DOCUMENTO ORIGINAL DE VTIGER (PDFMaker)
-    // PROHIBIDO generar facturas no oficiales o usar el ExportPDF generico.
+    // ORIGEN DEL PDF: ESTRICTAMENTE EL DOCUMENTO ORIGINAL DE VTIGER (QuotingTool)
+    // PROHIBIDO generar facturas no oficiales o usar ExportPDF/PDFMaker genericos.
     descargarPdf: async ({ orden }) => {
       try {
         const r = await cliente.descargarDocumentoOficial({
           record: orden.id,
           modulo: 'SalesOrder',
-          language: opcionesPdf.language || 'es_es'
+          templateId: opcionesPdf.templateId || '1'
         });
-        if (r.ok && r.buf) return { ok: true, buf: r.buf, oficial: true, bytes: r.bytes, origen: 'PDFMaker' };
-        return { ok: false, motivo: 'PDF_OFICIAL_NO_DISPONIBLE', detalle: r.motivo || 'vTiger PDFMaker no devolvio el PDF oficial' };
+        if (r.ok && r.buf) return { ok: true, buf: r.buf, oficial: true, bytes: r.bytes, origen: 'QuotingTool' };
+        return { ok: false, motivo: 'PDF_OFICIAL_NO_DISPONIBLE', detalle: r.motivo || 'vTiger QuotingTool no devolvio el PDF oficial' };
       } catch (e) {
         return { ok: false, motivo: 'PDF_OFICIAL_FALLIDO', detalle: e.message };
       }

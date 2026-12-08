@@ -20,7 +20,7 @@
 import { env, envInt } from '../config.js';
 
 /** Acciones web permitidas (allow-list CERRADA, solo lectura). */
-export const ACCIONES_WEB_PERMITIDAS = ['login', 'exportpdf', 'createpdffromtemplate', 'detail', 'index'];
+export const ACCIONES_WEB_PERMITIDAS = ['login', 'exportpdf', 'createpdffromtemplate', 'pdfhandler', 'detail', 'index'];
 
 export class VtigerWebActionViolation extends Error {
   constructor(accion) {
@@ -265,29 +265,26 @@ export function crearClienteSesionWeb(opts = {}) {
   }
 
   /**
-   * DESCARGA DEL DOCUMENTO ORIGINAL (boton "Descarga" de PDFMaker en la UI).
+   * DESCARGA DEL DOCUMENTO ORIGINAL (boton "Export to PDF/Email" de QuotingTool /
+   * Document Designer en la UI de vTiger: plantilla "SALES ORDER DOCUMENT").
    *
-   * URL verificada contra la interfaz real de vTiger (PDFMaker):
-   *   index.php?module=PDFMaker&action=CreatePDFFromTemplate&source_module=SalesOrder&formodule=SalesOrder&relmodule=SalesOrder&record=<id>&language=es_es
-   *
-   * NOTA: `SalesOrder&action=ExportPDF` devuelve el exportador generico nativo
-   * de vTiger (sin direccion ni plantilla corporativa). El Invoice original de
-   * Laboratorios Naturales se genera exclusivamente via PDFMaker.
+   * URL verificada byte-a-byte contra la interfaz real de vTiger:
+   *   index.php?module=QuotingTool&action=PDFHandler&mode=export&relmodule=SalesOrder&record=<id>&template_id=1
    */
-  async function descargarDocumentoOficial({ record, modulo = 'SalesOrder', language = 'es_es' } = {}) {
-    assertAccionWebPermitida('CreatePDFFromTemplate');
+  async function descargarDocumentoOficial({ record, modulo = 'SalesOrder', templateId = '1' } = {}) {
+    assertAccionWebPermitida('PDFHandler');
     if (!record) return { ok: false, buf: null, status: 0, motivo: 'SIN_RECORD' };
 
     const recordPdf = normalizarRecordExportPdf(record);
     const mod = encodeURIComponent(modulo);
-    const lang = encodeURIComponent(language || 'es_es');
-    const ruta = `index.php?module=PDFMaker&action=CreatePDFFromTemplate&source_module=${mod}&formodule=${mod}&relmodule=${mod}&record=${encodeURIComponent(recordPdf)}&language=${lang}`;
-    const { status, buf } = await getWeb(ruta, { accion: 'CreatePDFFromTemplate' });
+    const tid = encodeURIComponent(String(templateId || '1'));
+    const ruta = `index.php?module=QuotingTool&action=PDFHandler&mode=export&relmodule=${mod}&record=${encodeURIComponent(recordPdf)}&template_id=${tid}`;
+    const { status, buf } = await getWeb(ruta, { accion: 'PDFHandler' });
 
     if (!esPdf(buf)) {
-      return { ok: false, buf: null, status, motivo: 'PDFMAKER_NO_DEVOLVIO_PDF', detalle: buf.toString('latin1').replace(/\s+/g, ' ').slice(0, 120) };
+      return { ok: false, buf: null, status, motivo: 'QUOTINGTOOL_NO_DEVOLVIO_PDF', detalle: buf.toString('latin1').replace(/\s+/g, ' ').slice(0, 120) };
     }
-    return { ok: true, buf, status, motivo: null, bytes: buf.length, fuente: 'PDFMaker' };
+    return { ok: true, buf, status, motivo: null, bytes: buf.length, fuente: 'QuotingTool' };
   }
 
   /** Descarga el PDF oficial de un registro. */

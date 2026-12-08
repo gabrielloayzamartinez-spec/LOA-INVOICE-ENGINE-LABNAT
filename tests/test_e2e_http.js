@@ -84,6 +84,16 @@ function crearVtigerFalso({ rechazaLogin = false } = {}) {
       return res.end('<html><a href="index.php?module=SalesOrder&action=ExportPDF&record=6x1&folderid=7">PDF</a></html>');
     }
 
+    if (u.searchParams.get('action') === 'PDFHandler') {
+      if (u.searchParams.get('module') === 'QuotingTool' && u.searchParams.get('mode') === 'export' && u.searchParams.get('relmodule') === 'SalesOrder') {
+        estado.pdfs++;
+        res.writeHead(200, { 'content-type': 'application/pdf' });
+        return res.end(PDF);
+      }
+      res.writeHead(200, { 'content-type': 'text/html' });
+      return res.end('<html>sin parametros QuotingTool</html>');
+    }
+
     if (u.searchParams.get('action') === 'CreatePDFFromTemplate') {
       if (u.searchParams.get('module') === 'PDFMaker' && u.searchParams.get('source_module') === 'SalesOrder') {
         estado.pdfs++;

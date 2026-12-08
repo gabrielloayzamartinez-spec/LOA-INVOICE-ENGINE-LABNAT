@@ -74,6 +74,11 @@ function crearEntorno({ contactoInicial = { id: CONTACT_ID, customFields: [], ta
       if (/module=Users&action=Login/.test(u)) return resp(HTML_LOGIN, { setCookies: ['PHPSESSID=sess1; path=/'], tipo: 'text/html' });
       if (/module=Home&action=index/.test(u)) return resp(HTML_INTERNO, { tipo: 'text/html' });
       if (/view=Detail/.test(u)) return resp('<html><a href="index.php?module=SalesOrder&action=ExportPDF&record=6x35385&folderid=7">PDF</a></html>', { tipo: 'text/html' });
+      if (/action=PDFHandler/.test(u)) {
+        return /module=QuotingTool/.test(u) && /mode=export/.test(u) && /relmodule=SalesOrder/.test(u)
+          ? resp(new Uint8Array(PDF), { tipo: 'application/pdf' })
+          : resp('<html>parametros QuotingTool incompletos</html>', { tipo: 'text/html' });
+      }
       if (/action=CreatePDFFromTemplate/.test(u)) {
         return /module=PDFMaker/.test(u) && /source_module=SalesOrder/.test(u)
           ? resp(new Uint8Array(PDF), { tipo: 'application/pdf' })
@@ -151,8 +156,8 @@ assert(r1.publicado === true, `El flujo completo termina publicado (motivo: ${r1
 if (!r1.publicado) console.log(`    [DIAG] motivo=${r1.motivo} detalle=${r1.detalle} llamadas=${env1.llamadas.map(l => l.metodo + ' ' + l.url).join(' | ')}`);
 assert((r1.urlCdn || r1.url) === 'https://cdn.ghl.test/factura_G-04212158.pdf', 'Se publica la URL devuelta por la Media Library');
 assert(env1.cuenta('module=Users&action=Login') === 1, 'Se loguea UNA vez en vTiger (la sesion web se reutiliza)');
-assert(env1.cuenta('action=CreatePDFFromTemplate') === 1, 'Se descarga el PDF ORIGINAL de PDFMaker una vez');
-assert(env1.llamadas.some(l => /module=PDFMaker/.test(l.url) && /action=CreatePDFFromTemplate/.test(l.url) && /source_module=SalesOrder/.test(l.url)), 'Usa la URL exacta de PDFMaker (CreatePDFFromTemplate)');
+assert(env1.cuenta('action=PDFHandler') === 1, 'Se descarga el PDF ORIGINAL de QuotingTool una vez');
+assert(env1.llamadas.some(l => /module=QuotingTool/.test(l.url) && /action=PDFHandler/.test(l.url) && /relmodule=SalesOrder/.test(l.url)), 'Usa la URL exacta de QuotingTool (PDFHandler)');
 assert(env1.cuenta('/medias/upload-file', 'POST') === 1, 'Se sube el PDF una vez a la Media Library');
 assert(env1.cuenta(`/contacts/${CONTACT_ID}`, 'PUT') === 1, 'Se marcan los campos en el contacto');
 assert(env1.cuenta(`/contacts/${CONTACT_ID}/tags`, 'POST') === 1, 'Se agrega el tag que dispara el workflow');
@@ -201,12 +206,12 @@ assert(env2.llamadas.length === 0, 'Sin credenciales no se toca la red');
 const env3 = crearEntorno({ contactoStatus: 404 });
 const rIlegible = await publicarFacturaDeContacto({ contactId: CONTACT_ID, orden: ORDEN, apiKeyCentral: KEY, locationIdCentral: LOC, fieldIds: FIELD_IDS, habilitado: true, fetchImpl: env3.fetchImpl, deps: depsDe(env3) });
 assert(rIlegible.motivo === 'CONTACTO_ILEGIBLE', 'Contacto inexistente -> CONTACTO_ILEGIBLE (no se publica a ciegas)');
-assert(env3.cuenta('action=CreatePDFFromTemplate') === 0, 'Si el contacto no existe, ni siquiera se descarga el PDF');
+assert(env3.cuenta('action=PDFHandler') === 0, 'Si el contacto no existe, ni siquiera se descarga el PDF');
 
 const env4 = crearEntorno();
 const rApagado = await publicarFacturaDeContacto({ contactId: CONTACT_ID, orden: ORDEN, apiKeyCentral: KEY, locationIdCentral: LOC, fieldIds: FIELD_IDS, habilitado: false, fetchImpl: env4.fetchImpl, deps: depsDe(env4) });
 assert(rApagado.motivo === 'DESACTIVADO', 'Con el flag apagado no se publica');
-assert(env4.cuenta('action=CreatePDFFromTemplate') === 0, 'Flag apagado: cero llamadas a vTiger');
+assert(env4.cuenta('action=PDFHandler') === 0, 'Flag apagado: cero llamadas a vTiger');
 const getContacto = env4.llamadas.filter(l => l.metodo === 'GET' && l.url.includes(`/contacts/${CONTACT_ID}`)).length;
 assert(getContacto === 1, 'Con el flag apagado solo se lee el contacto (no se escribe nada)');
 

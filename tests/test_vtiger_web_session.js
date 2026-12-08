@@ -76,6 +76,19 @@ function crearVtigerFalso({ pdfTrasLoginCaido = false } = {}) {
     if (/module=Home&action=index/.test(url)) return respuesta(HTML_INTERNO);
     if (/view=Detail/.test(url)) return respuesta(`<html><a href="index.php?module=SalesOrder&action=ExportPDF&record=6x35385&folderid=7">PDF</a></html>`);
 
+    if (/action=PDFHandler/.test(url)) {
+      if (sesionCaida && pdfTrasLoginCaido && exportTrasCaida === 0) {
+        exportTrasCaida++;
+        return respuesta(HTML_LOGIN);
+      }
+      if (/module=QuotingTool/.test(url) && /mode=export/.test(url) && /relmodule=SalesOrder/.test(url)) {
+        pdfConFolder++;
+        return respuesta(new Uint8Array(PDF_MINIMO), { tipo: 'application/pdf' });
+      }
+      pdfSinFolder++;
+      return respuesta('<html>No QuotingTool template</html>');
+    }
+
     if (/action=CreatePDFFromTemplate/.test(url)) {
       if (sesionCaida && pdfTrasLoginCaido && exportTrasCaida === 0) {
         exportTrasCaida++;
@@ -118,7 +131,7 @@ console.log('==========================================================\n');
 
 // ------------------------------------------------------------------------------
 console.log('[TEST 1] Candado de solo lectura del canal web (allow-list cerrada)');
-for (const ok of ['Login', 'ExportPDF', 'CreatePDFFromTemplate', 'Detail', 'index', 'login', 'EXPORTPDF']) {
+for (const ok of ['Login', 'ExportPDF', 'CreatePDFFromTemplate', 'PDFHandler', 'Detail', 'index', 'login', 'EXPORTPDF']) {
   let paso = true;
   try { assertAccionWebPermitida(ok); } catch { paso = false; }
   assert(paso, `Permite la accion de lectura '${ok}'`);
@@ -231,28 +244,28 @@ assert(errorLogin?.code === 'WEB_LOGIN_REJECTED', `Credenciales rechazadas -> WE
 assert(cliente4.sesionVigente() === false, 'No se marca la sesion como vigente tras un login rechazado');
 
 // ------------------------------------------------------------------------------
-console.log('\n[TEST 11] DESCARGA DEL DOCUMENTO ORIGINAL (PDFMaker CreatePDFFromTemplate)');
+console.log('\n[TEST 11] DESCARGA DEL DOCUMENTO ORIGINAL (QuotingTool PDFHandler)');
 const falsoDoc = crearVtigerFalso();
 const clienteDoc = crearClienteSesionWeb({ baseUrl: BASE, username: 'u', password: 'p', fetchImpl: falsoDoc.fetchImpl });
-const rDoc = await clienteDoc.descargarDocumentoOficial({ record: '6x35385', modulo: 'SalesOrder', language: 'es_es' });
-assert(rDoc.ok === true && esPdf(rDoc.buf) === true, 'Descarga el PDF original de PDFMaker');
+const rDoc = await clienteDoc.descargarDocumentoOficial({ record: '6x35385', modulo: 'SalesOrder', templateId: '1' });
+assert(rDoc.ok === true && esPdf(rDoc.buf) === true, 'Descarga el PDF original de QuotingTool');
 assert(rDoc.bytes === PDF_MINIMO.length, 'Devuelve los bytes del PDF oficial');
-const urlDoc = falsoDoc.llamadas.find(l => /action=CreatePDFFromTemplate/.test(l.url))?.url || '';
-assert(/module=PDFMaker/.test(urlDoc) && /action=CreatePDFFromTemplate/.test(urlDoc), 'Usa el modulo PDFMaker (CreatePDFFromTemplate), no el ExportPDF generico');
-assert(/record=35385\b/.test(urlDoc), 'CreatePDFFromTemplate recibe el CRMID numerico (sin el prefijo "6x")');
-assert(/source_module=SalesOrder/.test(urlDoc) && /language=es_es/.test(urlDoc), 'Incluye source_module=SalesOrder y language=es_es');
+const urlDoc = falsoDoc.llamadas.find(l => /action=PDFHandler/.test(l.url))?.url || '';
+assert(/module=QuotingTool/.test(urlDoc) && /action=PDFHandler/.test(urlDoc) && /mode=export/.test(urlDoc), 'Usa el modulo QuotingTool (PDFHandler&mode=export)');
+assert(/record=35385\b/.test(urlDoc), 'PDFHandler recibe el CRMID numerico (sin el prefijo "6x")');
+assert(/relmodule=SalesOrder/.test(urlDoc) && /template_id=1/.test(urlDoc), 'Incluye relmodule=SalesOrder y template_id=1');
 assert(normalizarRecordExportPdf('6x2855909') === '2855909', 'normalizarRecordExportPdf quita el prefijo de modulo');
 assert(normalizarRecordExportPdf('2855909') === '2855909', 'normalizarRecordExportPdf deja intacto un id numerico');
 assert(normalizarRecordExportPdf('') === '', 'normalizarRecordExportPdf tolera vacio');
 
 const falsoDocMalo = crearVtigerFalso();
 const fetchSinPdf = async (url, init = {}) => {
-  if (/action=CreatePDFFromTemplate/.test(url)) return respuesta('<html>vista en HTML, no PDF</html>');
+  if (/action=PDFHandler/.test(url)) return respuesta('<html>vista en HTML, no PDF</html>');
   return falsoDocMalo.fetchImpl(url, init);
 };
 const clienteDocMalo = crearClienteSesionWeb({ baseUrl: BASE, username: 'u', password: 'p', fetchImpl: fetchSinPdf });
 const rDocMalo = await clienteDocMalo.descargarDocumentoOficial({ record: '6x1' });
-assert(rDocMalo.ok === false && rDocMalo.motivo === 'PDFMAKER_NO_DEVOLVIO_PDF', 'Si PDFMaker no devuelve un PDF, lo reporta (no publica HTML como si fuera factura)');
+assert(rDocMalo.ok === false && rDocMalo.motivo === 'QUOTINGTOOL_NO_DEVOLVIO_PDF', 'Si QuotingTool no devuelve un PDF, lo reporta (no publica HTML como si fuera factura)');
 const rSinRecord = await clienteDoc.descargarDocumentoOficial({ record: '' });
 assert(rSinRecord.ok === false && rSinRecord.motivo === 'SIN_RECORD', 'Sin registro no llama a la red');
 

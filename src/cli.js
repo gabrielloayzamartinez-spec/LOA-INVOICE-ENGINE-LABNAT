@@ -218,13 +218,13 @@ async function comandoTestPdf() {
   const sesion = crearClienteSesionWeb();
   const appEfectiva = app ? String(app) : cfg.pdf.app;
 
-  // Metodo principal: PDFMaker (CreatePDFFromTemplate) - Invoice original.
-  const r = await sesion.descargarDocumentoOficial({ record, modulo: 'SalesOrder', language: cfg.pdf.language || 'es_es' });
+  // Metodo principal: QuotingTool (PDFHandler) - SALES ORDER DOCUMENT original.
+  const r = await sesion.descargarDocumentoOficial({ record, modulo: 'SalesOrder', templateId: cfg.pdf.templateId || '1' });
   const buffer = r.ok ? r.buf : null;
-  const origen = `PDFMaker CreatePDFFromTemplate (language=${cfg.pdf.language || 'es_es'})`;
+  const origen = `QuotingTool PDFHandler (template_id=${cfg.pdf.templateId || '1'})`;
 
   if (!r.ok || !buffer) {
-    return linea(`[BLOQUEADO] No se obtuvo el PDF original de PDFMaker (${r.motivo}${r.detalle ? `: ${r.detalle}` : ''}).`);
+    return linea(`[BLOQUEADO] No se obtuvo el PDF original de QuotingTool (${r.motivo}${r.detalle ? `: ${r.detalle}` : ''}).`);
   }
 
   const destino = path.join('data', 'out', `OFICIAL_${String(record).replace(/[^A-Za-z0-9-]/g, '')}.pdf`);

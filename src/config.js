@@ -117,12 +117,11 @@ export function configFactura() {
     },
     pdf: {
       // ORIGEN DEL PDF:
-      //   'vtiger' = PDF ORIGINAL de vTiger (PDFMaker CreatePDFFromTemplate) ->
-      //              trae el diseno oficial de Laboratorios Naturales, direccion
-      //              del cliente, tabla de productos, totales y terminos.
+      //   'vtiger' = PDF ORIGINAL de vTiger (QuotingTool / Document Designer:
+      //              SALES ORDER DOCUMENT, template_id=1).
       fuente: String(env('INVOICE_PDF_SOURCE', 'vtiger')).toLowerCase(),
-      // Idioma de la plantilla en PDFMaker (default: es_es).
-      language: env('VTIGER_PDFMAKER_LANGUAGE', 'es_es'),
+      // ID de plantilla en QuotingTool (default: 1 = SALES ORDER DOCUMENT).
+      templateId: String(env('VTIGER_QUOTINGTOOL_TEMPLATE_ID', '1')).trim(),
       // Parametro `app` (conservado por compatibilidad).
       app: env('VTIGER_WEB_APP', 'MARKETING'),
       // DEPRECADO Y PROHIBIDO: el motor solo publica el PDF OFICIAL de vTiger.

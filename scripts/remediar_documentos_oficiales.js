@@ -193,7 +193,7 @@ async function main() {
       const pdf = await clienteWeb.descargarDocumentoOficial({
         record: rec.id,
         modulo: 'SalesOrder',
-        language: cfg.pdf.language || 'es_es'
+        templateId: cfg.pdf.templateId || '1'
       });
 
       if (!pdf.ok || !pdf.buf || !esPdf(pdf.buf) || pdf.buf.length < 1000) {

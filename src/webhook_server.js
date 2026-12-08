@@ -250,10 +250,10 @@ export function crearServidorEventos({ atender, token, rutaLinks = 'data/links.j
           const pdf = await clienteWebCache.descargarDocumentoOficial({
             record: String(filas[0].id),
             modulo: 'SalesOrder',
-            language: cfg.pdf.language || 'es_es'
+            templateId: cfg.pdf.templateId || '1'
           });
           if (!pdf.ok || !pdf.buf) {
-            return responder(503, { ok: false, numeroOrden, motivo: pdf.motivo || 'PDFMAKER_FALLIDO', detalle: pdf.detalle || null });
+            return responder(503, { ok: false, numeroOrden, motivo: pdf.motivo || 'QUOTINGTOOL_FALLIDO', detalle: pdf.detalle || null });
           }
 
           const subida = await subirPdfAMediaLibrary({
